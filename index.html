@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>IG Grid — Minimal</title>
+<style>
+:root { --gap:6px; --tile-radius:10px; --tile-aspect:1/1; --bg:#fff; --fg:#111; }
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial}
+.app{max-width:980px;margin:0 auto;padding:16px}
+.topbar{display:flex;justify-content:flex-end;margin-bottom:12px}
+button{appearance:none;border:0;padding:10px 14px;border-radius:12px;background:#111;color:#fff;font-weight:600;cursor:pointer}
+button:hover{filter:brightness(1.08)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:var(--gap)}
+.tile{position:relative;width:100%;aspect-ratio:var(--tile-aspect);border-radius:var(--tile-radius);overflow:hidden;background:#f2f2f2;outline:none}
+.tile img{width:100%;height:100%;object-fit:cover;display:block;user-select:none;-webkit-user-drag:none}
+.tile.draggable{cursor:grab}
+.tile.dragging{opacity:.5;cursor:grabbing}
+.placeholder{border:2px dashed #bbb;border-radius:var(--tile-radius);background:#fafafa}
+.note{margin-top:10px;color:#666;font-size:12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <button id="refreshBtn" title="Re-render the grid">Refresh</button>
+  </div>
+  <div id="grid" class="grid" aria-live="polite" aria-busy="false"></div>
+  <div class="note">Tip: drag tiles to rearrange. Order is saved in this browser.</div>
+</div>
+
+<script>
+(function(){
+  const grid = document.getElementById('grid');
+  const refreshBtn = document.getElementById('refreshBtn');
+  const LS_KEY = 'ig_min_tiles_v1';
+
+  // Seed demo if nothing saved yet
+  const demo = [
+    { image: 'https://picsum.photos/id/1016/900/900' },
+    { image: 'https://picsum.photos/id/1025/900/900' },
+    { image: 'https://picsum.photos/id/1035/900/900' },
+    { image: 'https://picsum.photos/id/1043/900/900' },
+    { image: 'https://picsum.photos/id/1050/900/900' },
+    { image: 'https://picsum.photos/id/1062/900/900' },
+    { image: 'https://picsum.photos/id/1074/900/900' },
+    { image: 'https://picsum.photos/id/1084/900/900' }
+  ];
+
+  let tiles = [];
+
+  function load(){ try{ tiles = JSON.parse(localStorage.getItem(LS_KEY)) || demo.slice(); }catch{ tiles = demo.slice(); } }
+  function save(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(tiles)); }catch{} }
+
+  function render(){
+    grid.setAttribute('aria-busy','true');
+    grid.innerHTML = '';
+    tiles.forEach((p, i) => {
+      const t = document.createElement('div');
+      t.className = 'tile draggable';
+      t.draggable = true;
+      t.setAttribute('data-index', i);
+      const img = document.createElement('img');
+      img.alt = 'Post image';
+      img.loading = 'lazy';
+      img.src = p.image;
+      t.appendChild(img);
+      grid.appendChild(t);
+      attachDnD(t);
+    });
+    grid.setAttribute('aria-busy','false');
+  }
+
+  // ---- Drag & drop reorder ----
+  let dragging = null;
+  let placeholder = null;
+
+  function attachDnD(tile){
+    tile.addEventListener('dragstart', (e) => {
+      dragging = tile;
+      tile.classList.add('dragging');
+      // Tiny transparent drag image so layout doesn’t jump
+      const dt = document.createElement('canvas'); dt.width = dt.height = 0;
+      e.dataTransfer.setDragImage(dt, 0, 0);
+      e.dataTransfer.effectAllowed = 'move';
+
+      placeholder = document.createElement('div');
+      placeholder.className = 'tile placeholder';
+      placeholder.style.aspectRatio = getComputedStyle(tile).aspectRatio || '1 / 1';
+      grid.insertBefore(placeholder, tile.nextSibling);
+    });
+
+    tile.addEventListener('dragend', () => {
+      if (placeholder) {
+        grid.insertBefore(dragging, placeholder);
+        placeholder.remove();
+        placeholder = null;
+      }
+      tile.classList.remove('dragging');
+      dragging = null;
+      syncFromDOM();
+    });
+  }
+
+  grid.addEventListener('dragover', (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    const after = getAfterElement(e.clientX, e.clientY);
+    if (after == null) grid.appendChild(placeholder);
+    else grid.insertBefore(placeholder, after);
+  });
+
+  function getAfterElement(x, y){
+    const els = [...grid.querySelectorAll('.tile:not(.dragging):not(.placeholder)')];
+    let closest = null, closestOffset = -Infinity;
+    for (const el of els){
+      const r = el.getBoundingClientRect();
+      // Use distance from tile center to pointer
+      const dist = -Math.hypot((r.x + r.width/2) - x, (r.y + r.height/2) - y);
+      if (dist > closestOffset){ closestOffset = dist; closest = el; }
+    }
+    return closest;
+  }
+
+  function syncFromDOM(){
+    const domTiles = [...grid.querySelectorAll('.tile')];
+    const newOrder = domTiles.map(t => tiles[parseInt(t.getAttribute('data-index'), 10)]);
+    tiles = newOrder;
+    // Re-index the data-index attributes
+    [...grid.children].forEach((el, i) => el.setAttribute('data-index', i));
+    save();
+  }
+  // --------------------------------
+
+  refreshBtn.addEventListener('click', render);
+
+  // Init
+  load(); render();
+})();
+</script>
+</body>
+</html>
